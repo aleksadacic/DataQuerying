@@ -178,6 +178,33 @@ Specification<User> specification = Query.where("firstName", "John").buildSpecif
 List<UserMinimalDto> users = projectionFactory.create(User.class, UserMinimalDto.class).findAll(specification);
 ```
 
+`Projection` also supports sorting and pagination through both `Specification` and `Query` entry points.
+
+```java
+PageRequest pageRequest = PageRequest.of(
+        0,
+        20,
+        Sort.by(
+                Sort.Order.asc("lastName"),
+                Sort.Order.desc("email")
+        )
+);
+
+Query<User> query = Query.<User>where("active", true)
+        .and("country", "USA");
+
+Page<UserMinimalDto> page = projectionFactory.create(User.class, UserMinimalDto.class)
+        .findAll(query, pageRequest, true);
+```
+
+```java
+Specification<User> specification = Query.where("country", "USA").buildSpecification();
+Sort sort = Sort.by(Sort.Order.asc("lastName"));
+
+List<UserMinimalDto> users = projectionFactory.create(User.class, UserMinimalDto.class)
+        .findAll(specification, sort, false);
+```
+
 ## Usage Examples
 
 ### Building Queries Directly
