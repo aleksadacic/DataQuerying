@@ -11,6 +11,7 @@ import jakarta.persistence.criteria.Root;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
@@ -42,10 +43,15 @@ class ProjectionQueryExecutor {
      * @param <P>           the projection type
      * @return a list of projections matching the criteria
      */
-    public static <T, P> List<P> all(EntityManager entityManager, Class<T> entityClass, Class<P> returnType, Specification<T> specification, boolean distinct) {
+    public static <T, P> List<P> all(EntityManager entityManager, Class<T> entityClass, Class<P> returnType,
+                                     Specification<T> specification, Sort sort, boolean distinct) {
         Map.Entry<CriteriaQuery<Tuple>, Root<T>> preparedQueryObjects =
                 CriteriaQueryUtils.prepareCriteriaQuery(entityManager, entityClass, returnType, distinct, specification);
         CriteriaQuery<Tuple> criteriaQuery = preparedQueryObjects.getKey();
+        CriteriaBuilder criteriaBuilder = entityManager.getCriteriaBuilder();
+        Root<T> root = preparedQueryObjects.getValue();
+
+        CriteriaQueryUtils.applySorting(sort, root, criteriaBuilder, criteriaQuery);
 
         // Execute the query
         TypedQuery<Tuple> query = entityManager.createQuery(criteriaQuery);
