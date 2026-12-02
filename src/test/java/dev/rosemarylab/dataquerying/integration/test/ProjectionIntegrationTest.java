@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.context.ContextConfiguration;
@@ -111,5 +113,41 @@ class ProjectionIntegrationTest {
         assertThat(distinctDtos)
                 .extracting(UserDto::getName)
                 .containsExactly("Bob", "Charlie");
+    }
+
+    @Test
+    void testPagedProjectionCountsDistinctEntitiesWhenDistinctFlagIsSet() {
+        // The role.users join yields each USER-role member twice.
+        // Page size 1 keeps this page from being the last one, so PageImpl reports the count query's total as-is.
+        Query<User> query = Query.<User>where("role.name", "USER")
+                .join("role.users", JoinType.INNER);
+        PageRequest pageRequest = PageRequest.of(0, 1, Sort.by("name"));
+
+        Page<UserDto> duplicatedPage = projectionFactory.create(User.class, UserDto.class)
+                .findAll(query, pageRequest, false);
+        Page<UserDto> distinctPage = projectionFactory.create(User.class, UserDto.class)
+                .findAll(query, pageRequest, true);
+
+        assertThat(duplicatedPage.getTotalElements()).isEqualTo(4);
+        assertThat(distinctPage.getContent())
+                .extracting(UserDto::getName)
+                .containsExactly("Bob");
+        assertThat(distinctPage.getTotalElements()).isEqualTo(2);
+        assertThat(distinctPage.getTotalPages()).isEqualTo(2);
+    }
+
+    @Test
+    void testPagedProjectionCountsDistinctEntitiesWhenQueryIsDistinct() {
+        Query<User> query = Query.<User>where("role.name", "USER")
+                .join("role.users", JoinType.INNER)
+                .distinct();
+
+        Page<UserDto> page = projectionFactory.create(User.class, UserDto.class)
+                .findAll(query, PageRequest.of(0, 1, Sort.by("name")), false);
+
+        assertThat(page.getContent())
+                .extracting(UserDto::getName)
+                .containsExactly("Bob");
+        assertThat(page.getTotalElements()).isEqualTo(2);
     }
 }

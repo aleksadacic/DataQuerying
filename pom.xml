@@ -44,6 +44,7 @@
         <spring-data-jpa.version>4.0.6</spring-data-jpa.version>
         <spring-framework.version>7.0.8</spring-framework.version>
         <spring-test.version>${spring-framework.version}</spring-test.version>
+        <spring-boot.version>4.0.6</spring-boot.version>
         <jakarta.persistence.version>3.2.0</jakarta.persistence.version>
         <lombok.version>1.18.46</lombok.version>
         <jackson-databind.version>2.22.0</jackson-databind.version>
@@ -93,6 +94,13 @@
             <artifactId>jackson-databind</artifactId>
             <version>${jackson-databind.version}</version>
         </dependency>
+        <!-- Optional: only needed by applications using Spring Boot auto-configuration -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+            <version>${spring-boot.version}</version>
+            <optional>true</optional>
+        </dependency>
 
         <!-- Test dependencies -->
         <dependency>
@@ -129,6 +137,12 @@
             <groupId>org.hibernate.orm</groupId>
             <artifactId>hibernate-core</artifactId>
             <version>${hibernate-core.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-test</artifactId>
+            <version>${spring-boot.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -107,7 +107,10 @@ class ProjectionQueryExecutor {
                 countQuery.where(predicate);
             }
         }
-        countQuery.select(criteriaBuilder.count(countRoot));
+        // Joins can duplicate root rows; count distinct entities when the caller asked for distinct results,
+        // either via the flag or via Query.distinct() (which marks the count query distinct while applied).
+        boolean countDistinct = distinct || countQuery.isDistinct();
+        countQuery.select(countDistinct ? criteriaBuilder.countDistinct(countRoot) : criteriaBuilder.count(countRoot));
         Long totalElements = entityManager.createQuery(countQuery).getSingleResult();
 
         // Map the tuples to a list of maps with field values
