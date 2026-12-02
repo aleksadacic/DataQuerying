@@ -8,9 +8,6 @@ import org.springframework.data.jpa.domain.Specification;
  * Query interface for building <code>org.springframework.data.jpa.domain.Specification</code> objects
  * with various conditions and joins. This interface provides static factory methods for creating
  * query instances and methods for adding conditions dynamically.
- * <br>
- * This interface is also available as a <b>Spring Bean</b> with a default implementation,
- * so you can use dependency injection to get the instance.
  * <p>Example usage:
  * <pre>
  * Query&lt;User&gt; query = SpecificationQuery.where("username", "john_doe")
