@@ -102,8 +102,18 @@ Version `3.0.0` upgrades the library to the Spring `7` / Spring Data JPA `4` gen
 
 - Upgrade your application to **Java 25** before adopting `3.0.0`.
 - Use **Spring Framework 7** and **Spring Boot 4** compatible dependencies.
-- No intentional public API redesign was introduced in Data Querying itself for this release.
-- If you need Spring `6.x` / Boot `3.x` support, stay on the `2.x` release line.
+- **Breaking:** `SearchRequest` has been removed. Build queries with `Query` and use Spring Data `Pageable` / `Sort`
+  for paging and ordering instead.
+- `Projection` now honors the `Sort` argument and the `distinct` flag on paged queries, which were previously ignored,
+  and distinct pages report the number of distinct entities in `totalElements`.
+- Spring Boot auto-configuration of `ProjectionFactory` was fixed. Plain Spring (non-Boot) applications must now declare
+  the bean themselves (see [ProjectionFactory bean](#projectionfactory-bean)).
+- Dotted attribute paths now reuse explicit `join(...)` declarations at every level, so the requested `JoinType` applies
+  to deep nested filters.
+- If you need Spring `6.x` / Boot `3.x` support, or still rely on `SearchRequest`, stay on the `2.x` release line.
+
+See [RELEASE_NOTES_3.0.0.md](https://github.com/aleksadacic/DataQuerying/blob/master/RELEASE_NOTES_3.0.0.md) for
+migration examples and the full list of changes.
 
 ## Installation
 
@@ -126,6 +136,20 @@ Version `3.0.0` upgrades the library to the Spring `7` / Spring Data JPA `4` gen
 1. **Add dependency** to your Spring Boot or Spring application (see [Installation](#installation)).
 2. **Use** `Query` on your repository/service code to build dynamic queries.
 3. **Integrate** the resulting `Specification<T>` into your existing Spring Data JPA setup.
+
+### ProjectionFactory bean
+
+**Spring Boot:** `ProjectionFactory` is auto-configured when the application has a single `EntityManagerFactory`.
+Define your own `ProjectionFactory` bean to replace it.
+
+**Plain Spring (no Boot):** declare the bean yourself:
+
+```java
+@Bean
+public ProjectionFactory projectionFactory(EntityManagerFactory entityManagerFactory) {
+    return new ProjectionFactory(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory));
+}
+```
 
 ## Core Concepts
 
@@ -176,6 +200,33 @@ ProjectionFactory projectionFactory;
 
 Specification<User> specification = Query.where("firstName", "John").buildSpecification();
 List<UserMinimalDto> users = projectionFactory.create(User.class, UserMinimalDto.class).findAll(specification);
+```
+
+`Projection` also supports sorting and pagination through both `Specification` and `Query` entry points.
+
+```java
+PageRequest pageRequest = PageRequest.of(
+        0,
+        20,
+        Sort.by(
+                Sort.Order.asc("lastName"),
+                Sort.Order.desc("email")
+        )
+);
+
+Query<User> query = Query.<User>where("active", true)
+        .and("country", "USA");
+
+Page<UserMinimalDto> page = projectionFactory.create(User.class, UserMinimalDto.class)
+        .findAll(query, pageRequest, true);
+```
+
+```java
+Specification<User> specification = Query.where("country", "USA").buildSpecification();
+Sort sort = Sort.by(Sort.Order.asc("lastName"));
+
+List<UserMinimalDto> users = projectionFactory.create(User.class, UserMinimalDto.class)
+        .findAll(specification, sort, false);
 ```
 
 ## Usage Examples

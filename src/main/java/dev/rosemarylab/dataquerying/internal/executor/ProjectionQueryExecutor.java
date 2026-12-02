@@ -11,6 +11,7 @@ import jakarta.persistence.criteria.Root;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
@@ -42,10 +43,15 @@ class ProjectionQueryExecutor {
      * @param <P>           the projection type
      * @return a list of projections matching the criteria
      */
-    public static <T, P> List<P> all(EntityManager entityManager, Class<T> entityClass, Class<P> returnType, Specification<T> specification, boolean distinct) {
+    public static <T, P> List<P> all(EntityManager entityManager, Class<T> entityClass, Class<P> returnType,
+                                     Specification<T> specification, Sort sort, boolean distinct) {
         Map.Entry<CriteriaQuery<Tuple>, Root<T>> preparedQueryObjects =
                 CriteriaQueryUtils.prepareCriteriaQuery(entityManager, entityClass, returnType, distinct, specification);
         CriteriaQuery<Tuple> criteriaQuery = preparedQueryObjects.getKey();
+        CriteriaBuilder criteriaBuilder = entityManager.getCriteriaBuilder();
+        Root<T> root = preparedQueryObjects.getValue();
+
+        CriteriaQueryUtils.applySorting(sort, root, criteriaBuilder, criteriaQuery);
 
         // Execute the query
         TypedQuery<Tuple> query = entityManager.createQuery(criteriaQuery);
@@ -101,7 +107,10 @@ class ProjectionQueryExecutor {
                 countQuery.where(predicate);
             }
         }
-        countQuery.select(criteriaBuilder.count(countRoot));
+        // Joins can duplicate root rows; count distinct entities when the caller asked for distinct results,
+        // either via the flag or via Query.distinct() (which marks the count query distinct while applied).
+        boolean countDistinct = distinct || countQuery.isDistinct();
+        countQuery.select(countDistinct ? criteriaBuilder.countDistinct(countRoot) : criteriaBuilder.count(countRoot));
         Long totalElements = entityManager.createQuery(countQuery).getSingleResult();
 
         // Map the tuples to a list of maps with field values

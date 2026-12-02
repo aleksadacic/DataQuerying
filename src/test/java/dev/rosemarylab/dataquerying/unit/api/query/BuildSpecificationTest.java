@@ -262,10 +262,18 @@ class BuildSpecificationTest extends FilterInclusionTest {
 
         Set<Join<Object, ?>> joinSet = Set.of(mockDepartmentJoin);
         when(root.getJoins()).thenReturn(joinSet);
+        when(mockDepartmentJoin.getJoins()).thenReturn(Set.of(mockManagerJoin));
+        when(mockManagerJoin.getJoins()).thenReturn(Set.of());
         Attribute attribute = mock(Attribute.class);
         when(mockDepartmentJoin.getAttribute()).thenReturn(attribute);
         when(attribute.getName()).thenReturn("department");
-        when(mockDepartmentJoin.get("manager")).thenReturn(mockManagerJoin);
+        Attribute managerAttribute = mock(Attribute.class);
+        when(mockManagerJoin.getAttribute()).thenReturn(managerAttribute);
+        when(managerAttribute.getName()).thenReturn("manager");
+        Path<Object> namePath = mock(Path.class);
+        when(mockManagerJoin.get("name")).thenReturn(namePath);
+        when(criteriaBuilder.equal(namePath, "John")).thenReturn(mock(Predicate.class));
+        stubCriteriaQuery(criteriaQuery);
 
         spec.toPredicate(root, criteriaQuery, criteriaBuilder);
 
@@ -274,7 +282,9 @@ class BuildSpecificationTest extends FilterInclusionTest {
         verify(mockDepartmentJoin, times(1)).join("manager", jakarta.persistence.criteria.JoinType.LEFT);
 
         verify(root, times(1)).getJoins();
-        verify(mockDepartmentJoin, times(1)).get("manager");
+        verify(mockDepartmentJoin, times(1)).getJoins();
+        verify(mockManagerJoin, times(1)).get("name");
+        verify(criteriaBuilder, times(1)).equal(namePath, "John");
     }
 
     /**

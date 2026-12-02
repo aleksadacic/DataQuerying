@@ -21,6 +21,10 @@ public class Role {
     private Long id;
     private String name;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "permission_id")
+    private Permission permission;
+
     @OneToMany(mappedBy = "role")
     private List<User> users = new ArrayList<>();
 }

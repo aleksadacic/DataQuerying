@@ -319,9 +319,8 @@ class SpecificationWrapperTest {
     void testToPredicate_JoinButAttributeNotFoundOnNestedPart() {
         Join<Dto, Object> mockJoin = mock(Join.class);
 
-        // Suppose "department.manager.name"
-        // The code finds a join for "department" but not for "manager"
-        // or the next path call fails.
+        // Suppose "department.manager.name" where the "department" join exists,
+        // but the nested "manager" association cannot be joined.
         Filter filter = new Filter("department.manager.name", SearchOperator.EQ, "Bob");
         SpecificationWrapper<Dto> spec = new SpecificationWrapper<>(filter);
 
@@ -332,10 +331,35 @@ class SpecificationWrapperTest {
         when(root.getJoins()).thenReturn(java.util.Set.of(mockJoin));
         // We mock the join's attribute name = "department"
         when(mockJoin.getAttribute()).thenReturn(attr);
+        when(mockJoin.getJoins()).thenReturn(java.util.Collections.emptySet());
 
-        // Now, the code tries to do `mockJoin.get("manager")`,
-        // let's say we throw an error or return null to trigger an "AttributeNotFoundException"
-        when(mockJoin.get("manager")).thenThrow(new IllegalArgumentException("manager not found"));
+        // Since "manager" is an intermediate association segment, failure to join it
+        // should now surface as a JoinNotFoundException.
+        when(mockJoin.join("manager", JoinType.LEFT)).thenThrow(new IllegalArgumentException("manager not found"));
+
+        assertThrows(JoinNotFoundException.class,
+                () -> spec.toPredicate(root, query, criteriaBuilder));
+    }
+
+    @Test
+    void testToPredicate_AttributeNotFoundOnFinalNestedPart() {
+        Join<Dto, Object> mockDepartmentJoin = mock(Join.class);
+        Join<Object, Object> mockManagerJoin = mock(Join.class);
+
+        Filter filter = new Filter("department.manager.name", SearchOperator.EQ, "Bob");
+        SpecificationWrapper<Dto> spec = new SpecificationWrapper<>(filter);
+
+        Attribute departmentAttribute = mock(Attribute.class);
+        when(departmentAttribute.getName()).thenReturn("department");
+        when(mockDepartmentJoin.getAttribute()).thenReturn(departmentAttribute);
+        when(root.getJoins()).thenReturn(java.util.Set.of(mockDepartmentJoin));
+
+        Attribute managerAttribute = mock(Attribute.class);
+        when(managerAttribute.getName()).thenReturn("manager");
+        when(mockManagerJoin.getAttribute()).thenReturn(managerAttribute);
+        when(mockDepartmentJoin.getJoins()).thenReturn(java.util.Set.of(mockManagerJoin));
+
+        when(mockManagerJoin.get("name")).thenThrow(new IllegalArgumentException("name not found"));
 
         assertThrows(AttributeNotFoundException.class,
                 () -> spec.toPredicate(root, query, criteriaBuilder));

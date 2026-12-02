@@ -1,5 +1,6 @@
 package dev.rosemarylab.dataquerying.integration.config;
 
+import dev.rosemarylab.dataquerying.api.ProjectionFactory;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.jpa.HibernatePersistenceProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,13 +11,14 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.orm.jpa.SharedEntityManagerCreator;
 
 import javax.sql.DataSource;
 import java.util.Properties;
 
 @Configuration
 @EnableJpaRepositories(basePackages = "dev.rosemarylab.dataquerying.integration.repository")
-@ComponentScan(basePackages = {"dev.rosemarylab.dataquerying.integration", "dev.rosemarylab.dataquerying.config"})
+@ComponentScan(basePackages = "dev.rosemarylab.dataquerying.integration")
 public class TestConfig {
 
     @Bean
@@ -38,5 +40,11 @@ public class TestConfig {
         JpaTransactionManager txManager = new JpaTransactionManager();
         txManager.setEntityManagerFactory(emf);
         return txManager;
+    }
+
+    // Plain (non-Boot) Spring setup: declare the ProjectionFactory bean explicitly.
+    @Bean
+    public ProjectionFactory projectionFactory(EntityManagerFactory emf) {
+        return new ProjectionFactory(SharedEntityManagerCreator.createSharedEntityManager(emf));
     }
 }
