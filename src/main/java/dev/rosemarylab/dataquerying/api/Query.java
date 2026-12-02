@@ -170,6 +170,30 @@ public interface Query<T> {
     SpecificationQuery<T> join(String joinAttribute, JoinType joinType);
 
     /**
+     * Adds a fetch join, so the association is loaded by the main select query instead of lazily
+     * (avoiding N+1 queries). Unlike {@link #join(String, JoinType)}, which only makes an association
+     * available for filtering, a fetch join changes what is loaded and never adds a predicate.
+     * <p>
+     * Nested paths such as {@code "listing.apartment"} are supported; every prefix of the path is fetched too,
+     * and prefixes shared with earlier {@code fetch} calls are reused. A prefix that is only implied by a deeper
+     * path uses that path's join type until it is fetched explicitly. Repeating a path with the same join type
+     * has no effect.
+     * <p>
+     * Fetches are applied only when the query selects the root entity. They are skipped for count queries
+     * (e.g. the count query Spring Data runs for a {@code Page}) and for {@link Projection} queries.
+     * {@link #distinct()} is never turned on automatically; enable it yourself when fetching collections.
+     *
+     * @param fetchAttribute dot-separated association path to fetch, e.g. {@code "role"} or {@code "salary.card.bank"}.
+     * @param joinType       the fetch join type: {@code INNER}, {@code LEFT} or {@code RIGHT}.
+     * @return The current {@link Query} instance with the added fetch.
+     * @throws IllegalArgumentException if the path is null or blank, the join type is null, or the same path was
+     *                                  already fetched with a different join type.
+     * @throws dev.rosemarylab.dataquerying.api.exceptions.JoinNotFoundException when the specification is applied,
+     *                                  if a path segment is not an association of the entity.
+     */
+    SpecificationQuery<T> fetch(String fetchAttribute, JoinType joinType);
+
+    /**
      * Marks the query as distinct, ensuring only unique results are returned.
      *
      * @return The current {@link Query} instance marked as distinct.

@@ -18,6 +18,7 @@ import java.util.List;
 public class SpecificationQuery<T> implements Query<T> {
     private Specification<T> specification;
     private boolean distinct = false;
+    private final FetchPlan fetchPlan = new FetchPlan();
 
     private SpecificationQuery() {
         this.specification = new SpecificationWrapper<>(null);
@@ -112,6 +113,12 @@ public class SpecificationQuery<T> implements Query<T> {
     }
 
     @Override
+    public SpecificationQuery<T> fetch(String fetchAttribute, JoinType joinType) {
+        fetchPlan.declare(fetchAttribute, joinType);
+        return this;
+    }
+
+    @Override
     public SpecificationQuery<T> distinct() {
         this.distinct = true;
         return this;
@@ -127,6 +134,9 @@ public class SpecificationQuery<T> implements Query<T> {
             if (this.distinct) {
                 query = query.distinct(true);
             }
+
+            // Fetches go first and only affect queries that select the root entity (never count/tuple queries).
+            fetchPlan.apply(root, query);
 
             // Collect predicates from the specification
             if (specification != null) {

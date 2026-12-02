@@ -36,6 +36,9 @@ class SpecificationUtils {
         }
     }
 
+    // Only plain joins are reused here, never fetches: filtering through a fetch would trim fetched collections,
+    // mix join types and make page/count queries diverge. See the FetchPlan class Javadoc for the full rationale.
+    // (Hibernate's getJoins() excludes fetches, so they are never matched.)
     private static Join<?, ?> findExistingJoin(From<?, ?> from, String part) {
         var joins = from.getJoins();
         if (joins == null) {
