@@ -7,8 +7,8 @@ in Spring Data JPA **effortless**.
 
 Instead of manually crafting complex queries,
 this library provides a **clean and type-safe DSL** to construct JPA queries at runtime.
-With objects like `Query` and `SearchRequest`, you can **filter, sort, and paginate data dynamically**,
-all while keeping your code **readable and maintainable**.
+With `Query`, you can **filter data dynamically**
+while keeping your code **readable and maintainable**.
 
 <details>
 <summary>❌ Traditional JPA Criteria API (Verbose & Complex)</summary>
@@ -64,11 +64,9 @@ List<User> users = userRepository.findAll(query.buildSpecification());
 - [Core Concepts](#core-concepts)
     - [SearchOperator](#searchoperator)
     - [Query](#query)
-    - [SearchRequest](#searchrequest)
     - [Projection](#projection)
 - [Usage Examples](#usage-examples)
     - [Building Queries Directly](#building-queries-directly)
-    - [Using SearchRequest in APIs](#using-searchrequest-in-apis)
     - [In combination with Projection](#in-combination-with-projection)
 - [Advanced Usage](#advanced-usage)
 - [Exceptions](#exceptions)
@@ -79,23 +77,44 @@ List<User> users = userRepository.findAll(query.buildSpecification());
 ## Features
 
 * **Dynamic Query Building**: Create complex JPA queries with an intuitive, fluent API.
-* **Search request DTO** for your endpoints out of the box, which you can convert to a `Specification` object.
 * **Nested Filters**: Build recursive AND/OR conditions.
 * **Multiple Joins**: Deep join support to filter by joined attributes (e.g., `user.card.bank.bankName`).
+* **Fetch Joins**: Load associations with the main query (`fetch(...)`) to avoid N+1 queries, safe for paged queries.
 * **Minimal Boilerplate**: No need to manually write `Specification` implementations.
 * **Projection Interface Support**: Easily map query results to DTOs or interfaces.
-* **Integration with Spring Data**: Seamlessly use `Specification`, `Pageable`, and `Sort`.
+* **Integration with Spring Data**: Seamlessly use `Specification`.
 
 ## Compatibility
 
 This library is compatible with:
 
-- **Spring Framework**: 6.2.19+
-- **Spring Boot**: 3.4.13+
-- **Java Version**: 17 - 25
+- **Spring Framework**: 7.0.8+
+- **Spring Data JPA**: 4.0.6+
+- **Spring Boot**: 4.0.6+
+- **Java Version**: 25
+- **Jakarta Persistence**: 3.2.0+
 
 For more compatibility details
 visit [COMPATIBILITY.md](https://github.com/aleksadacic/DataQuerying/blob/master/COMPATIBILITY.md).
+
+## Upgrade Notes for 3.0.0
+
+Version `3.0.0` upgrades the library to the Spring `7` / Spring Data JPA `4` generation.
+
+- Upgrade your application to **Java 25** before adopting `3.0.0`.
+- Use **Spring Framework 7** and **Spring Boot 4** compatible dependencies.
+- **Breaking:** `SearchRequest` has been removed. Build queries with `Query` and use Spring Data `Pageable` / `Sort`
+  for paging and ordering instead.
+- `Projection` now honors the `Sort` argument and the `distinct` flag on paged queries, which were previously ignored,
+  and distinct pages report the number of distinct entities in `totalElements`.
+- Spring Boot auto-configuration of `ProjectionFactory` was fixed. Plain Spring (non-Boot) applications must now declare
+  the bean themselves (see [ProjectionFactory bean](#projectionfactory-bean)).
+- Dotted attribute paths now reuse explicit `join(...)` declarations at every level, so the requested `JoinType` applies
+  to deep nested filters.
+- If you need Spring `6.x` / Boot `3.x` support, or still rely on `SearchRequest`, stay on the `2.x` release line.
+
+See [RELEASE_NOTES_3.0.0.md](https://github.com/aleksadacic/DataQuerying/blob/master/RELEASE_NOTES_3.0.0.md) for
+migration examples and the full list of changes.
 
 ## Installation
 
@@ -105,9 +124,9 @@ visit [COMPATIBILITY.md](https://github.com/aleksadacic/DataQuerying/blob/master
 ```xml
 
 <dependency>
-    <groupId>dev.rosemarylab.dataquerying</groupId>
+    <groupId>dev.rosemarylab</groupId>
     <artifactId>DataQuerying</artifactId>
-    <version>2.0.1</version>
+    <version>3.0.0</version>
 </dependency>
 ```
 
@@ -116,8 +135,22 @@ visit [COMPATIBILITY.md](https://github.com/aleksadacic/DataQuerying/blob/master
 ## Quick Start
 
 1. **Add dependency** to your Spring Boot or Spring application (see [Installation](#installation)).
-2. **Use** `Query` or `SearchRequest` on your repository/service code to build dynamic queries.
+2. **Use** `Query` on your repository/service code to build dynamic queries.
 3. **Integrate** the resulting `Specification<T>` into your existing Spring Data JPA setup.
+
+### ProjectionFactory bean
+
+**Spring Boot:** `ProjectionFactory` is auto-configured when the application has a single `EntityManagerFactory`.
+Define your own `ProjectionFactory` bean to replace it.
+
+**Plain Spring (no Boot):** declare the bean yourself:
+
+```java
+@Bean
+public ProjectionFactory projectionFactory(EntityManagerFactory entityManagerFactory) {
+    return new ProjectionFactory(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory));
+}
+```
 
 ## Core Concepts
 
@@ -137,40 +170,13 @@ public enum SearchOperator {
 A fluent builder for creating JPA `Specification<T>` objects.
 
 ```java
-Query<User> userQuery = Query.get()
+Query<User> userQuery = Query
         .where("email", SearchOperator.EQ, "test@example.com")
         .or("active", SearchOperator.EQ, true);
 
 Specification<User> spec = userQuery.buildSpecification();
 List<User> results = userRepository.findAll(spec);
 ```
-
-### SearchRequest
-
-A JSON-friendly structure for capturing search criteria, including pagination and sorting.
-
-Typically, you’d receive a `SearchRequest` in a REST controller from the client side. Then you convert it to a `Query<>`
-via `getQuery` and use it in your source code to modify the query you're building.
-
-You can also just get
-a `Specification<>` object easily by calling the
-method `getSpecification` to pass to `JpaSpecificationExecutor` repository interfaces.
-
-Example JSON body:
-
-[//]: # (@formatter:off)
-```json
-{
-  "filters": [
-    {"attribute": "city", "searchOperator": "EQ", "value": "New York"},
-    {"attribute": "active", "searchOperator": "EQ", "value": true}
-  ],
-  "conditionalOperator": "AND",
-  "page": {"pageNumber": 0, "pageSize": 10},
-  "order": [{"attribute": "lastName", "sortOrder": "ASC"}]
-}
-```
-[//]: # (@formatter:on)
 
 ### Projection
 
@@ -197,6 +203,33 @@ Specification<User> specification = Query.where("firstName", "John").buildSpecif
 List<UserMinimalDto> users = projectionFactory.create(User.class, UserMinimalDto.class).findAll(specification);
 ```
 
+`Projection` also supports sorting and pagination through both `Specification` and `Query` entry points.
+
+```java
+PageRequest pageRequest = PageRequest.of(
+        0,
+        20,
+        Sort.by(
+                Sort.Order.asc("lastName"),
+                Sort.Order.desc("email")
+        )
+);
+
+Query<User> query = Query.<User>where("active", true)
+        .and("country", "USA");
+
+Page<UserMinimalDto> page = projectionFactory.create(User.class, UserMinimalDto.class)
+        .findAll(query, pageRequest, true);
+```
+
+```java
+Specification<User> specification = Query.where("country", "USA").buildSpecification();
+Sort sort = Sort.by(Sort.Order.asc("lastName"));
+
+List<UserMinimalDto> users = projectionFactory.create(User.class, UserMinimalDto.class)
+        .findAll(specification, sort, false);
+```
+
 ## Usage Examples
 
 ### Building Queries Directly
@@ -209,24 +242,6 @@ Query<User> userQuery = Query
 
 Specification<User> spec = userQuery.buildSpecification();
 List<User> adultsInUSA = userRepository.findAll(spec);
-```
-
-### Using SearchRequest in APIs
-
-```java
-
-@RestController
-@RequestMapping("/users")
-public class UserController {
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @PostMapping("/search")
-    public List<User> search(@RequestBody SearchRequest request) {
-        return userRepository.findAll(request.getSpecification(), request.getPageRequest());
-    }
-}
 ```
 
 ### In combination with Projection
@@ -250,37 +265,6 @@ public class UserController {
 ```
 
 ## Advanced Usage
-
-<details>
-<summary>Dynamically Enhancing a <b>SearchRequest</b> Before Execution</summary>
-
-One of the powerful features of this library is the ability to dynamically modify a `SearchRequest` at runtime before
-executing it. This is particularly useful when you need to apply additional filters or conditions based on business
-logic, user roles, or other dynamic factors.
-
-Example: Enhancing a SearchRequest in a Controller
-
-```java
-
-@RestController
-@RequestMapping("/users")
-public class UserController {
-    @Autowired
-    private UserRepository userRepository;
-
-    @PostMapping("/search")
-    public List<User> enhancedSearch(@RequestBody SearchRequest request) {
-        Query<User> query = request.getQuery();
-
-        query.and("status", SearchOperator.EQ, "ACTIVE"); // Global filter
-        query.and("organizationId", SearchOperator.EQ, 123); // User-specific filter
-
-        return userRepository.findAll(query.buildSpecification(), request.getPageRequest());
-    }
-}
-```
-
-</details>
 
 <details>
 <summary>Multiple and nested joins</summary>
@@ -314,9 +298,38 @@ List<User> users = repository.findAll(query.buildSpecification());
 
 </details>
 
+<details>
+<summary>Fetch joins (avoiding N+1 queries)</summary>
+
+`join(...)` only makes an association available for filtering; the association itself is still loaded lazily,
+so reading it for every row of a result triggers one extra query per row (N+1). Use `fetch(...)` to load it with the
+main query instead:
+
+```java
+Specification<User> spec = Query.<User>where("role.name", "USER")
+        .fetch("role", JoinType.INNER)
+        .fetch("role.permission", JoinType.LEFT)
+        .buildSpecification();
+
+Page<User> page = userRepository.findAll(spec, PageRequest.of(0, 20));
+// page.getContent().get(0).getRole().getPermission() is already loaded
+```
+
+- Nested paths are supported, and prefixes shared between `fetch` calls are reused (`role` is fetched once above).
+  A prefix that is only implied by a deeper path uses that path's join type unless you fetch it explicitly.
+- Repeating a fetch is harmless; fetching the same path with a different `JoinType` throws `IllegalArgumentException`.
+- A path segment that doesn't exist or isn't an association (e.g. `fetch("name", ...)`) throws `JoinNotFoundException`
+  when the query runs.
+- Fetches are applied only to queries that select the entity. They are skipped for the count query Spring Data runs
+  for a `Page`, and for `Projection` queries, so pagination and projections keep working.
+- `fetch(...)` never adds a filter and never turns on `distinct()`. When fetching a collection, which repeats the root
+  row per element, call `distinct()` yourself.
+
+</details>
+
 > [!NOTE]
 > Classes under `internal` package should only be used if you know and understand the
-> internals. The library’s main public classes are `Query`, `SearchRequest`, `SearchOperator`, `ProjectionFactory`, and `Projection`.
+> internals. The library’s main public classes are `Query`, `SearchOperator`, `ProjectionFactory`, and `Projection`.
 
 ## Exceptions
 
@@ -331,7 +344,7 @@ errors in your REST APIs.
 
 
 - `JoinNotFoundException` (`SpecificationBuilderException`)  
-  Thrown when attempting to perform a `join` on a relationship that doesn't exist or isn’t properly mapped. This might
+  Thrown when attempting to perform a `join` or `fetch` on a relationship that doesn't exist or isn’t properly mapped. This might
   happen if you reference a nested path (e.g., `user.address.city`) and one of the segments isn’t a valid association.
 
 
@@ -349,13 +362,10 @@ errors in your REST APIs.
   │ ├── Projection.java
   │ ├── ProjectionFactory.java
   │ ├── Query.java
-  │ ├── SearchOperator.java
-  │ └── SearchRequest.java
+  │ └── SearchOperator.java
   └── internal
     ├── deserializers
-    ├── enums
     ├── executor
-    ├── search
     ├── specification
     └── utils
 ```

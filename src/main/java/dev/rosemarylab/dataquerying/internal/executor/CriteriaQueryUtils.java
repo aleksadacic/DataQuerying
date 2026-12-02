@@ -40,13 +40,17 @@ class CriteriaQueryUtils {
 
     static <T> void applySorting(Pageable pageable, Root<T> root, CriteriaBuilder criteriaBuilder, CriteriaQuery<Tuple> criteriaQuery) {
         if (pageable == null) return;
-        if (pageable.getSort().isSorted()) {
-            List<Order> orders = pageable.getSort().stream()
-                    .map(order -> buildOrder(root, criteriaBuilder, order))
-                    .toList();
+        applySorting(pageable.getSort(), root, criteriaBuilder, criteriaQuery);
+    }
 
-            criteriaQuery.orderBy(orders);
-        }
+    static <T> void applySorting(Sort sort, Root<T> root, CriteriaBuilder criteriaBuilder, CriteriaQuery<Tuple> criteriaQuery) {
+        if (sort == null || sort.isUnsorted()) return;
+
+        List<Order> orders = sort.stream()
+                .map(order -> buildOrder(root, criteriaBuilder, order))
+                .toList();
+
+        criteriaQuery.orderBy(orders);
     }
 
     private static <T> Order buildOrder(Root<T> root, CriteriaBuilder criteriaBuilder, Sort.Order order) {

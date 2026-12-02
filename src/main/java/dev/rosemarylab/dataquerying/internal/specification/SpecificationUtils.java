@@ -12,23 +12,21 @@ class SpecificationUtils {
     static <T> Path<?> getPath(Root<T> root, String attribute) throws AttributeNotFoundException, JoinNotFoundException {
         if (attribute.contains(".")) {
             String[] parts = attribute.split("\\.");
-            Join<?, ?> join = root.getJoins().stream()
-                    .filter(e -> e.getAttribute().getName().equals(parts[0]))
-                    .findFirst()
-                    .orElse(null);
-            if (join == null) {
-                join = tryToCreateJoin(root, parts);
+            From<?, ?> currentFrom = root;
+
+            for (int i = 0; i < parts.length - 1; i++) {
+                String part = parts[i];
+                Join<?, ?> existingJoin = findExistingJoin(currentFrom, part);
+                currentFrom = existingJoin != null
+                        ? existingJoin
+                        : tryToCreateJoin(currentFrom, part);
             }
 
-            Path<?> path = join;
-            for (int i = 1; i < parts.length; i++) {
-                try {
-                    path = path.get(parts[i]);
-                } catch (IllegalArgumentException e) {
-                    throw new AttributeNotFoundException(parts[i]);
-                }
+            try {
+                return currentFrom.get(parts[parts.length - 1]);
+            } catch (IllegalArgumentException e) {
+                throw new AttributeNotFoundException(parts[parts.length - 1]);
             }
-            return path;
         } else {
             try {
                 return root.get(attribute);
@@ -38,24 +36,31 @@ class SpecificationUtils {
         }
     }
 
-    private static <T> Join<?, ?> tryToCreateJoin(Root<T> root, String[] parts) throws JoinNotFoundException {
-        Join<?, ?> join = null;
-
-        // We exclude the last part of the attribute because that should be the attribute name of the last joined entity.
-        for (int i = 0; i < parts.length - 1; i++) {
-            String part = parts[i];
-
-            if (join == null) {
-                // Start from the root
-                join = root.join(part, JoinType.LEFT);
-            } else {
-                // Continue joining from the current join
-                join = join.join(part, JoinType.LEFT);
-            }
+    // Only plain joins are reused here, never fetches: filtering through a fetch would trim fetched collections,
+    // mix join types and make page/count queries diverge. See the FetchPlan class Javadoc for the full rationale.
+    // (Hibernate's getJoins() excludes fetches, so they are never matched.)
+    private static Join<?, ?> findExistingJoin(From<?, ?> from, String part) {
+        var joins = from.getJoins();
+        if (joins == null) {
+            return null;
         }
 
-        if (join == null) throw new JoinNotFoundException(String.join(".", parts));
-        return join;
+        return joins.stream()
+                .filter(join -> join.getAttribute().getName().equals(part))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static Join<?, ?> tryToCreateJoin(From<?, ?> from, String part) throws JoinNotFoundException {
+        try {
+            Join<?, ?> join = from.join(part, JoinType.LEFT);
+            if (join == null) {
+                throw new JoinNotFoundException(part);
+            }
+            return join;
+        } catch (IllegalArgumentException e) {
+            throw new JoinNotFoundException(part);
+        }
     }
 
     // Utility method to check if a predicate is trivial

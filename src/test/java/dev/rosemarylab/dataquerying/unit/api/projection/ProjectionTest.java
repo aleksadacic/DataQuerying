@@ -25,6 +25,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 @SuppressWarnings({"unchecked", "rawtypes"})
@@ -78,7 +79,9 @@ class ProjectionTest {
 
         // Return the same criteriaQuery in builder chain style
         when(criteriaBuilder.and(any(Predicate[].class))).thenReturn(mock(Predicate.class));
+        when(criteriaBuilder.and(any(Predicate.class), any(Predicate.class))).thenReturn(mock(Predicate.class));
         when(criteriaQuery.where(any(Predicate.class))).thenReturn(criteriaQuery);
+        when(criteriaQuery.distinct(true)).thenReturn(criteriaQuery);
 
         // Use typedQuery for final fetch
         when(entityManager.createQuery(criteriaQuery)).thenReturn(typedQuery);
@@ -92,7 +95,7 @@ class ProjectionTest {
 
         // Stub the path for "age"
         when(root.get("superuser")).thenReturn(superuserPath);
-        when(criteriaBuilder.equal(superuserPath, "admin")).thenReturn(mock(Predicate.class));
+        when(criteriaBuilder.equal(superuserPath, true)).thenReturn(mock(Predicate.class));
 
         // Stub the path for "name" (for selection to avoid null)
         when(root.get("name")).thenReturn(namePath);
@@ -215,5 +218,60 @@ class ProjectionTest {
 
         // Optionally verify selection call if needed
         verify(criteriaQuery).select(any()); // The actual "select(...)" call
+    }
+
+    @Test
+    void testProjectionReturnsEmptyListWhenQueryHasNoResults() {
+        when(typedQuery.getResultList()).thenReturn(Collections.emptyList());
+
+        List<DtoMinimal> result = new GenericProjector<>(entityManager, Dto.class, DtoMinimal.class)
+                .findAll(Query.where("age", SearchOperator.GT, 20));
+
+        assertNotNull(result, "Result list should not be null");
+        assertTrue(result.isEmpty(), "Projection should return an empty list when the query has no rows");
+
+        verify(criteriaQuery).select(any());
+        verify(typedQuery).getResultList();
+    }
+
+    @Test
+    void testProjectionWithSort_appliesDescendingAndSecondaryOrder() {
+        Query<Dto> query = Query.where("age", SearchOperator.GT, 20);
+        Sort sort = Sort.by(
+                Sort.Order.desc("name"),
+                Sort.Order.asc("age")
+        );
+
+        Order nameDescendingOrder = mock(Order.class);
+        Order ageAscendingOrder = mock(Order.class);
+        when(criteriaBuilder.desc(namePath)).thenReturn(nameDescendingOrder);
+        when(criteriaBuilder.asc(agePath)).thenReturn(ageAscendingOrder);
+
+        List<DtoMinimal> result = new GenericProjector<>(entityManager, Dto.class, DtoMinimal.class)
+                .findAll(query, sort, false);
+
+        assertNotNull(result, "Result list should not be null");
+        assertEquals(1, result.size(), "Should have exactly one row");
+
+        verify(criteriaBuilder).desc(namePath);
+        verify(criteriaBuilder).asc(agePath);
+        verify(criteriaQuery).orderBy(List.of(nameDescendingOrder, ageAscendingOrder));
+    }
+
+    @Test
+    void testProjectionWithPageRequestAndDistinct_marksCriteriaQueryDistinct() {
+        Query<Dto> query = Query.where("age", SearchOperator.GT, 20);
+        PageRequest pageRequest = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "name"));
+
+        Order order = mock(Order.class);
+        when(criteriaBuilder.asc(namePath)).thenReturn(order);
+
+        Page<DtoMinimal> pageResult = new GenericProjector<>(entityManager, Dto.class, DtoMinimal.class)
+                .findAll(query, pageRequest, true);
+
+        assertNotNull(pageResult, "Page result should not be null");
+        assertEquals(1, pageResult.getContent().size(), "Should have exactly one row in content");
+
+        verify(criteriaQuery).distinct(true);
     }
 }

@@ -68,7 +68,7 @@ public class GenericProjector<T, P> implements Projection<T, P> {
 
     @Override
     public List<P> findAll(Specification<T> specification, Sort sort, boolean distinct) {
-        return ProjectionQueryExecutor.all(entityManager, type, projection, specification, distinct);
+        return ProjectionQueryExecutor.all(entityManager, type, projection, specification, sort, distinct);
     }
 
     @Override
@@ -83,7 +83,7 @@ public class GenericProjector<T, P> implements Projection<T, P> {
 
     @Override
     public Page<P> findAll(Specification<T> specification, Pageable pageable, boolean distinct) {
-        return ProjectionQueryExecutor.paged(entityManager, type, projection, specification, pageable, false);
+        return ProjectionQueryExecutor.paged(entityManager, type, projection, specification, pageable, distinct);
     }
 
     @Override

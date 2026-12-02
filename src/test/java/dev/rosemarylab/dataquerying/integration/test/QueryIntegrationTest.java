@@ -3,9 +3,16 @@ package dev.rosemarylab.dataquerying.integration.test;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import dev.rosemarylab.dataquerying.api.Projection;
 import dev.rosemarylab.dataquerying.api.Query;
+import dev.rosemarylab.dataquerying.api.SearchOperator;
 import dev.rosemarylab.dataquerying.integration.config.TestConfig;
 import dev.rosemarylab.dataquerying.integration.dto.UserDto;
+import dev.rosemarylab.dataquerying.integration.model.Bank;
+import dev.rosemarylab.dataquerying.integration.model.Card;
+import dev.rosemarylab.dataquerying.integration.model.Department;
+import dev.rosemarylab.dataquerying.integration.model.Manager;
+import dev.rosemarylab.dataquerying.integration.model.Permission;
 import dev.rosemarylab.dataquerying.integration.model.Role;
+import dev.rosemarylab.dataquerying.integration.model.Salary;
 import dev.rosemarylab.dataquerying.integration.model.User;
 import dev.rosemarylab.dataquerying.integration.repository.RoleRepository;
 import dev.rosemarylab.dataquerying.integration.repository.UserRepository;
@@ -43,39 +50,112 @@ class QueryIntegrationTest {
     @PersistenceContext
     private EntityManager entityManager;
 
+    private User alice;
+    private User bob;
+    private User charlie;
+
     @BeforeEach
     public void setUp() {
         // Clear existing data
         userRepository.deleteAll();
         roleRepository.deleteAll();
 
+        Permission canViewDepartments = new Permission();
+        canViewDepartments.setName("can_view_departments");
+        entityManager.persist(canViewDepartments);
+
+        Permission canViewReports = new Permission();
+        canViewReports.setName("can_view_reports");
+        entityManager.persist(canViewReports);
+
+        Manager johnManager = new Manager();
+        johnManager.setName("John");
+        entityManager.persist(johnManager);
+
+        Manager janeManager = new Manager();
+        janeManager.setName("Jane");
+        entityManager.persist(janeManager);
+
+        Department engineering = new Department();
+        engineering.setName("Engineering");
+        engineering.setManager(johnManager);
+        entityManager.persist(engineering);
+
+        Department support = new Department();
+        support.setName("Support");
+        support.setManager(janeManager);
+        entityManager.persist(support);
+
+        Bank gothamBank = new Bank();
+        gothamBank.setName("Gotham Bank");
+        gothamBank.setLocation("Gotham");
+        entityManager.persist(gothamBank);
+
+        Bank metropolisBank = new Bank();
+        metropolisBank.setName("Metropolis Bank");
+        metropolisBank.setLocation("Metropolis");
+        entityManager.persist(metropolisBank);
+
+        Card gothamCard = new Card();
+        gothamCard.setNumber("1111");
+        gothamCard.setBank(gothamBank);
+        entityManager.persist(gothamCard);
+
+        Card metropolisCard = new Card();
+        metropolisCard.setNumber("2222");
+        metropolisCard.setBank(metropolisBank);
+        entityManager.persist(metropolisCard);
+
+        Salary aliceSalary = new Salary();
+        aliceSalary.setAmount(1_200);
+        aliceSalary.setCard(gothamCard);
+        entityManager.persist(aliceSalary);
+
+        Salary bobSalary = new Salary();
+        bobSalary.setAmount(900);
+        bobSalary.setCard(metropolisCard);
+        entityManager.persist(bobSalary);
+
+        Salary charlieSalary = new Salary();
+        charlieSalary.setAmount(950);
+        charlieSalary.setCard(metropolisCard);
+        entityManager.persist(charlieSalary);
+
         // Create roles
         Role adminRole = new Role();
         adminRole.setName("ADMIN");
+        adminRole.setPermission(canViewDepartments);
         roleRepository.save(adminRole);
 
         Role userRole = new Role();
         userRole.setName("USER");
+        userRole.setPermission(canViewReports);
         roleRepository.save(userRole);
 
         // Create users
-        User alice = new User();
+        alice = new User();
         alice.setName("Alice");
         alice.setEmail("alice@example.com");
         alice.setRole(adminRole);
+        alice.setDepartment(engineering);
+        alice.setSalary(aliceSalary);
         userRepository.save(alice);
 
-        User bob = new User();
+        bob = new User();
         bob.setName("Bob");
         bob.setEmail("bob@example.com");
         bob.setRole(userRole);
         bob.setSuperuser(true);
+        bob.setDepartment(support);
+        bob.setSalary(bobSalary);
         userRepository.save(bob);
 
-        User charlie = new User();
+        charlie = new User();
         charlie.setName("Charlie");
         charlie.setEmail("charlie@example.com");
         charlie.setRole(userRole);
+        charlie.setDepartment(engineering);
+        charlie.setSalary(charlieSalary);
         userRepository.save(charlie);
 
         // Flush to ensure data is persisted before tests
@@ -85,7 +165,7 @@ class QueryIntegrationTest {
     @Test
     void testGetFromSpecification() {
         // Create a specification that filters users with name "Alice"
-        Specification<User> spec = (root, query, cb) -> cb.equal(root.get("name"), "Alice");
+        Specification<User> spec = (root, _, cb) -> cb.equal(root.get("name"), "Alice");
 
         // Create a new Query using the factory method with Specification
         Query<User> queryFromSpec = Query.get(spec);
@@ -164,11 +244,20 @@ class QueryIntegrationTest {
 
     @Test
     void testProjectionDistinct() {
-        // Suppose there are multiple users with the same role
-        Query<User> query = Query.<User>get().distinct().join("role", JoinType.INNER);
+        Query<User> duplicateProducingQuery = Query.<User>get().join("role.users", JoinType.INNER);
+        Query<User> distinctQuery = Query.<User>get().distinct().join("role.users", JoinType.INNER);
 
-        List<UserDto> results = Projection.create(entityManager, User.class, UserDto.class).findAll(query);
-        assertThat(results).hasSize(3);
+        List<UserDto> duplicatedResults = Projection.create(entityManager, User.class, UserDto.class)
+                .findAll(duplicateProducingQuery);
+        List<UserDto> distinctResults = Projection.create(entityManager, User.class, UserDto.class)
+                .findAll(distinctQuery);
+
+        assertThat(duplicatedResults)
+                .extracting(UserDto::getName)
+                .containsExactlyInAnyOrder("Alice", "Bob", "Bob", "Charlie", "Charlie");
+        assertThat(distinctResults)
+                .extracting(UserDto::getName)
+                .containsExactlyInAnyOrder("Alice", "Bob", "Charlie");
     }
 
     @Test
@@ -259,17 +348,98 @@ class QueryIntegrationTest {
     }
 
     @Test
+    void testRepositoryFetchNestedGroupedDeepJoinQueryWithExplicitJoins() {
+        Query<User> query = Query.<User>where("department.manager.name", "John")
+                .and("role.permission.name", "can_view_departments")
+                .and(Query.<User>where("salary.card.bank.name", "Gotham Bank")
+                        .or("salary.card.bank.location", "Gotham")
+                        .join("salary.card.bank", JoinType.LEFT))
+                .join("department.manager", JoinType.INNER)
+                .join("role.permission", JoinType.INNER);
+
+        List<User> results = userRepository.findAll(query.buildSpecification(), Sort.by("name"));
+
+        assertThat(results)
+                .extracting(User::getName)
+                .containsExactly("Alice");
+    }
+
+    @Test
+    void testRepositoryFetchNestedGroupedDeepJoinQueryWithImplicitJoins() {
+        Query<User> query = Query.<User>where("department.manager.name", "John")
+                .and("role.permission.name", "can_view_departments")
+                .and(Query.<User>where("salary.card.bank.name", "Gotham Bank")
+                        .or("salary.card.bank.location", "Gotham"));
+
+        List<User> results = userRepository.findAll(query.buildSpecification(), Sort.by("name"));
+
+        assertThat(results)
+                .extracting(User::getName)
+                .containsExactly("Alice");
+    }
+
+    @Test
+    void testRepositoryFetchSupportsAdditionalSearchOperators() {
+        List<User> notEqResults = userRepository.findAll(
+                Query.<User>where("name", SearchOperator.NOT_EQ, "Alice").buildSpecification(),
+                Sort.by("name")
+        );
+        List<User> gteResults = userRepository.findAll(
+                Query.<User>where("id", SearchOperator.GTE, bob.getId()).buildSpecification(),
+                Sort.by("id")
+        );
+        List<User> lteResults = userRepository.findAll(
+                Query.<User>where("id", SearchOperator.LTE, bob.getId()).buildSpecification(),
+                Sort.by("id")
+        );
+        List<User> ltResults = userRepository.findAll(
+                Query.<User>where("id", SearchOperator.LT, charlie.getId()).buildSpecification(),
+                Sort.by("id")
+        );
+        List<User> inResults = userRepository.findAll(
+                Query.<User>where("name", SearchOperator.IN, List.of("Alice", "Charlie")).buildSpecification(),
+                Sort.by("name")
+        );
+        List<User> betweenResults = userRepository.findAll(
+                Query.<User>where("id", SearchOperator.BETWEEN, List.of(bob.getId(), charlie.getId())).buildSpecification(),
+                Sort.by("id")
+        );
+        List<User> likeResults = userRepository.findAll(
+                Query.<User>where("email", SearchOperator.LIKE, "alice").buildSpecification(),
+                Sort.by("name")
+        );
+        List<User> notLikeResults = userRepository.findAll(
+                Query.<User>where("email", SearchOperator.NOT_LIKE, "bob").buildSpecification(),
+                Sort.by("name")
+        );
+
+        assertThat(notEqResults).extracting(User::getName).containsExactly("Bob", "Charlie");
+        assertThat(gteResults).extracting(User::getName).containsExactly("Bob", "Charlie");
+        assertThat(lteResults).extracting(User::getName).containsExactly("Alice", "Bob");
+        assertThat(ltResults).extracting(User::getName).containsExactly("Alice", "Bob");
+        assertThat(inResults).extracting(User::getName).containsExactly("Alice", "Charlie");
+        assertThat(betweenResults).extracting(User::getName).containsExactly("Bob", "Charlie");
+        assertThat(likeResults).extracting(User::getName).containsExactly("Alice");
+        assertThat(notLikeResults).extracting(User::getName).containsExactly("Alice", "Charlie");
+    }
+
+    @Test
     void testRepositoryFetchDistinct() {
-        // Build a query to find distinct users based on roles
-        Query<User> query = Query.<User>get().distinct().join("role", JoinType.INNER);
+        Query<User> duplicateProducingQuery = Query.<User>get().join("role.users", JoinType.INNER);
+        Query<User> distinctQuery = Query.<User>get().distinct().join("role.users", JoinType.INNER);
 
-        // Use the repository to fetch data using the query
-        List<User> results = userRepository.findAll(query.buildSpecification());
+        PageRequest pageRequest = PageRequest.of(0, 10, Sort.by("name"));
 
-        // Assert that all users are returned (distinct by role)
-        assertThat(results).hasSize(3);
-        assertThat(results).extracting(User::getName)
-                .containsExactlyInAnyOrder("Alice", "Bob", "Charlie");
+        Page<User> duplicatedResults = userRepository.findAll(duplicateProducingQuery.buildSpecification(), pageRequest);
+        Page<User> distinctResults = userRepository.findAll(distinctQuery.buildSpecification(), pageRequest);
+
+        // Hibernate already de-duplicates root entities for this repository query shape,
+        // so both paths expose the same unique users even though the join multiplies SQL rows.
+        assertThat(duplicatedResults.getTotalElements()).isEqualTo(3);
+        assertThat(distinctResults.getTotalElements()).isEqualTo(3);
+        assertThat(distinctResults.getContent())
+                .extracting(User::getName)
+                .containsExactly("Alice", "Bob", "Charlie");
     }
 
     @Test
