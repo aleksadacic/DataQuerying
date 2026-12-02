@@ -79,6 +79,7 @@ List<User> users = userRepository.findAll(query.buildSpecification());
 * **Dynamic Query Building**: Create complex JPA queries with an intuitive, fluent API.
 * **Nested Filters**: Build recursive AND/OR conditions.
 * **Multiple Joins**: Deep join support to filter by joined attributes (e.g., `user.card.bank.bankName`).
+* **Fetch Joins**: Load associations with the main query (`fetch(...)`) to avoid N+1 queries, safe for paged queries.
 * **Minimal Boilerplate**: No need to manually write `Specification` implementations.
 * **Projection Interface Support**: Easily map query results to DTOs or interfaces.
 * **Integration with Spring Data**: Seamlessly use `Specification`.
@@ -297,6 +298,35 @@ List<User> users = repository.findAll(query.buildSpecification());
 
 </details>
 
+<details>
+<summary>Fetch joins (avoiding N+1 queries)</summary>
+
+`join(...)` only makes an association available for filtering; the association itself is still loaded lazily,
+so reading it for every row of a result triggers one extra query per row (N+1). Use `fetch(...)` to load it with the
+main query instead:
+
+```java
+Specification<User> spec = Query.<User>where("role.name", "USER")
+        .fetch("role", JoinType.INNER)
+        .fetch("role.permission", JoinType.LEFT)
+        .buildSpecification();
+
+Page<User> page = userRepository.findAll(spec, PageRequest.of(0, 20));
+// page.getContent().get(0).getRole().getPermission() is already loaded
+```
+
+- Nested paths are supported, and prefixes shared between `fetch` calls are reused (`role` is fetched once above).
+  A prefix that is only implied by a deeper path uses that path's join type unless you fetch it explicitly.
+- Repeating a fetch is harmless; fetching the same path with a different `JoinType` throws `IllegalArgumentException`.
+- A path segment that doesn't exist or isn't an association (e.g. `fetch("name", ...)`) throws `JoinNotFoundException`
+  when the query runs.
+- Fetches are applied only to queries that select the entity. They are skipped for the count query Spring Data runs
+  for a `Page`, and for `Projection` queries, so pagination and projections keep working.
+- `fetch(...)` never adds a filter and never turns on `distinct()`. When fetching a collection, which repeats the root
+  row per element, call `distinct()` yourself.
+
+</details>
+
 > [!NOTE]
 > Classes under `internal` package should only be used if you know and understand the
 > internals. The library’s main public classes are `Query`, `SearchOperator`, `ProjectionFactory`, and `Projection`.
@@ -314,7 +344,7 @@ errors in your REST APIs.
 
 
 - `JoinNotFoundException` (`SpecificationBuilderException`)  
-  Thrown when attempting to perform a `join` on a relationship that doesn't exist or isn’t properly mapped. This might
+  Thrown when attempting to perform a `join` or `fetch` on a relationship that doesn't exist or isn’t properly mapped. This might
   happen if you reference a nested path (e.g., `user.address.city`) and one of the segments isn’t a valid association.
 
 

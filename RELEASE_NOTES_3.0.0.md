@@ -4,11 +4,35 @@
 
 - Upgraded the library to the Spring Framework `7.0.x` / Spring Data JPA `4.0.x` generation.
 - Raised the build and runtime baseline to Java `25`.
+- **New:** fetch joins through `Query.fetch(String, JoinType)`, to avoid N+1 queries.
 - **Breaking:** removed `SearchRequest` and its supporting JSON request model.
 - Fixed sorting, `distinct` handling and distinct page totals in `Projection` queries.
 - Fixed Spring Boot auto-configuration of `ProjectionFactory`.
 - Fixed join reuse for deep nested attribute paths.
 - Simplified the published compatibility contract to a single supported `3.0.0` baseline.
+
+## New Features
+
+### Fetch joins: `Query.fetch(String, JoinType)`
+
+Load associations with the main select query instead of lazily, avoiding N+1 queries in views that filter by a
+relationship and also display its fields. Before, this needed a hand-written `Specification` calling `root.fetch(...)`.
+
+```java
+Specification<User> spec = Query.<User>where("role.name", "USER")
+        .fetch("role", JoinType.INNER)
+        .fetch("role.permission", JoinType.LEFT)
+        .buildSpecification();
+```
+
+- `join(...)` is unchanged: it still creates a plain join for filtering and never a fetch.
+- Nested paths reuse shared prefixes. Repeating a fetch is a no-op, and a conflicting `JoinType` for the same path
+  throws `IllegalArgumentException`. Null or blank paths and a null `JoinType` are rejected immediately.
+- A path segment that doesn't exist or isn't an association throws `JoinNotFoundException` (with the provider's
+  exception as its cause) when the query runs.
+- Fetches are applied only when the query selects the root entity. They are skipped for count queries (such as the
+  one Spring Data runs for a `Page`) and for `Projection` queries.
+- `distinct()` is never turned on automatically.
 
 ## Breaking Changes
 

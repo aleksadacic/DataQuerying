@@ -28,7 +28,13 @@ The public API lives in `api/`: `Query`, `SearchOperator`, `Projection`, `Projec
 - `SpecificationWrapper.toPredicate` resolves the attribute path through `SpecificationUtils.getPath` and dispatches on the operator to static methods in `SpecificationEngine`.
 - Filters with a `null` attribute, or a `null` value on any operator except `EQ`/`NOT_EQ`, are **silently dropped** (they return a `null` predicate). `EQ null` becomes `IS NULL` and `NOT_EQ null` becomes `IS NOT NULL`. `LIKE`/`NOT_LIKE` always wrap the value in `%…%`. `IN` needs a `Collection`. `BETWEEN` needs a 2-element `List`.
 - Dot paths (`salary.card.bank.name`) are walked segment by segment. At each step, `getPath` **reuses a join that already exists on the current `From`** with that attribute name, and only creates a `LEFT` join when none exists. That is how an explicit `.join("a.b", JoinType.INNER)` controls the join type for filters on `a.b.x`. `join()` adds a specification that only creates joins and returns no predicate. Bad segments throw `JoinNotFoundException` / `AttributeNotFoundException`.
-- `buildSpecification()` returns a lambda that applies `distinct` to the `CriteriaQuery` and calls `query.where(...)` directly. It returns `query.getRestriction()`.
+- `buildSpecification()` returns a lambda that applies `distinct` to the `CriteriaQuery`, then the fetch plan, then calls `query.where(...)` directly. It returns `query.getRestriction()`.
+- `fetch(path, JoinType)` is recorded in a package-private `FetchPlan`, kept separate from `join()`, which must never create fetches.
+  - Every prefix of a path becomes a node. An explicitly declared join type overrides one that a deeper path only implied, in either order. Two explicit declarations of the same path with different types throw `IllegalArgumentException`.
+  - `FetchPlan.apply` runs only when `query.getResultType()` is assignable from the root entity type. That skips `CriteriaQuery<Long>` count queries (Spring Data `Page`, `ProjectionQueryExecutor.paged`) and `Tuple` projection queries, where Hibernate rejects fetches ("owner of the fetched association was not present in the select list").
+  - It reuses fetches that already exist on a parent, which happens when a nested `Query` passed to `and(Query)`/`or(Query)` declares the same fetch.
+  - Provider errors from `FetchParent.fetch` are wrapped in `JoinNotFoundException(path)`. That includes `IllegalArgumentException` for unknown attributes, and `PersistenceException` for non-association attributes (Hibernate's `SemanticException` "is not joinable"). `join()` itself still lets provider exceptions through.
+  - Hibernate's `From.getJoins()` excludes fetches, so a filter on a fetched path still creates its own join.
 
 **Projection (`internal/executor`)**
 - `ProjectionFactory` (holds an `EntityManager`) → `Projection.create` → `GenericProjector`, which turns every `findAll` overload into a call on `ProjectionQueryExecutor.all` or `.paged`.
@@ -46,4 +52,4 @@ The public API lives in `api/`: `Query`, `SearchOperator`, `Projection`, `Projec
 
 ## Docs in repo
 
-`README.md` is the user-facing API documentation. Update it when public behavior changes. `COMPATIBILITY.md` and the `RELEASE_NOTES_*.md` files track versions. `FETCH_JOIN_SPECIFICATION.md` (untracked) is a design spec for a planned `Query.fetch(String, JoinType)` API that is not implemented yet.
+`README.md` is the user-facing API documentation. Update it when public behavior changes. `COMPATIBILITY.md` and the `RELEASE_NOTES_*.md` files track versions. `FETCH_JOIN_SPECIFICATION.md` (untracked) is the design spec that `Query.fetch` was built from.
