@@ -124,7 +124,7 @@ migration examples and the full list of changes.
 ```xml
 
 <dependency>
-    <groupId>dev.rosemarylab.dataquerying</groupId>
+    <groupId>dev.rosemarylab</groupId>
     <artifactId>DataQuerying</artifactId>
     <version>3.0.0</version>
 </dependency>
